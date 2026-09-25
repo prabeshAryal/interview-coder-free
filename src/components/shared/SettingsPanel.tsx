@@ -230,6 +230,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                                 type={showApiKey ? "text" : "password"}
                                 value={apiKey}
                                 onChange={(e) => setApiKey(e.target.value)}
+                                onBlur={() => {
+                                    window.electronAPI.setWindowFocusable(false).catch(error => {
+                                        console.error("Failed to release settings keyboard focus:", error)
+                                    })
+                                }}
                                 placeholder="Enter Gemini API Key"
                                 className="w-full bg-white/5 rounded-lg px-3 py-2 text-xs outline-none border border-white/10 focus:border-white/30 pr-8 text-white placeholder-white/30 transition-colors"
                             />

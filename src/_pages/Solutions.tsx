@@ -214,7 +214,7 @@ const Solutions: React.FC<SolutionsProps> = ({
 
   const hasCodeSolution = Boolean(solutionData?.trim())
   const hasResponse = Boolean(
-    shortAnswerData?.trim() || thoughtsData?.some((thought) => thought.trim())
+    hasCodeSolution || shortAnswerData?.trim() || thoughtsData?.some((thought) => thought.trim())
   )
 
 
@@ -558,11 +558,11 @@ const Solutions: React.FC<SolutionsProps> = ({
                 </div>
               )}
 
-              <ContentSection
+              {!hasResponse && <ContentSection
                 title="Problem Statement"
                 content={problemStatementData?.problem_statement}
                 isLoading={!problemStatementData}
-              />
+              />}
               {!hasResponse && problemStatementData && (
                 <div className="mt-3 flex items-center gap-2 p-2.5 rounded-lg bg-white/[0.02] border border-white/[0.04]">
                   <div className="w-4 h-4 rounded-full border-2 border-white/20 border-t-indigo-500 animate-spin" />
@@ -575,46 +575,10 @@ const Solutions: React.FC<SolutionsProps> = ({
                   {!hasCodeSolution && (
                     <ContentSection
                       title="Answer"
-                      content={
-                        <div className="space-y-2">
-                          {shortAnswerData && <MarkdownContent content={shortAnswerData} />}
-                          {thoughtsData?.map((thought, index) => (
-                            <MarkdownContent key={index} content={thought} />
-                          ))}
-                        </div>
-                      }
+                      content={shortAnswerData?.trim() || thoughtsData?.filter(Boolean).join(" ") || ""}
                       isLoading={false}
                     />
                   )}
-                  {hasCodeSolution && shortAnswerData && shortAnswerData.trim() !== "" && (
-                    <ContentSection
-                      title="Short Answer"
-                      content={shortAnswerData}
-                      isLoading={false}
-                    />
-                  )}
-                  {hasCodeSolution && <ContentSection
-                    title={`Explanation (${COMMAND_KEY}+↑↓ to move)`}
-                    content={
-                      thoughtsData && (
-                        <div className="space-y-1.5">
-                          {thoughtsData.map((thought, index) => (
-                            <div
-                              key={index}
-                              className="flex items-start gap-2 p-2 rounded-lg hover:bg-white/[0.02] transition-colors"
-                            >
-                              <span className="text-[10px] font-medium text-indigo-400 mt-0.5 shrink-0">{index + 1}.</span>
-                              <div className="text-white/80 text-sm flex-1">
-                                <MarkdownContent content={thought} />
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )
-                    }
-                    isLoading={!thoughtsData}
-                  />}
-
                   {hasCodeSolution && <SolutionSection
                     title="Solution"
                     content={solutionData}
@@ -622,11 +586,6 @@ const Solutions: React.FC<SolutionsProps> = ({
                     currentLanguage={currentLanguage}
                   />}
 
-                  {hasCodeSolution && <ComplexitySection
-                    timeComplexity={timeComplexityData}
-                    spaceComplexity={spaceComplexityData}
-                    isLoading={!timeComplexityData || !spaceComplexityData}
-                  />}
                 </>
               )}
 

@@ -63,6 +63,20 @@ export function AppToolbar({ currentLanguage, setLanguage, panel, setPanel }: {
     }
   }, [panel, setPanel])
 
+  useEffect(() => {
+    // Opening panels and using buttons do not need keyboard focus.
+    // Only an explicit click on an editable control opts in below.
+    window.electronAPI.setWindowFocusable(false).catch((error) => {
+      console.error("Failed to update settings focusability:", error)
+    })
+
+    return () => {
+      window.electronAPI.setWindowFocusable(false).catch((error) => {
+        console.error("Failed to restore overlay focusability:", error)
+      })
+    }
+  }, [panel])
+
   return (
     <div ref={rootRef} className="app-toolbar">
       <div className="app-pill" role="toolbar" aria-label="App controls">
@@ -82,7 +96,18 @@ export function AppToolbar({ currentLanguage, setLanguage, panel, setPanel }: {
         </button>
       </div>
       {panel && (
-        <section id={`toolbar-${panel}`} className="toolbar-panel" aria-label={panel === "help" ? "Keyboard shortcuts" : "Settings"}>
+        <section id={`toolbar-${panel}`} className="toolbar-panel" aria-label={panel === "help" ? "Keyboard shortcuts" : "Settings"}
+          onPointerDownCapture={(event) => {
+            // A screenshot or visibility shortcut returns to passive mode.
+            // Clicking an input explicitly enables typing again, even if the
+            // settings panel remained mounted throughout the shortcut.
+            if (panel === "settings" && event.target instanceof Element &&
+              event.target.closest("input, textarea, select, [contenteditable='true']")) {
+              window.electronAPI.setWindowFocusable(true).catch(error => {
+                console.error("Failed to enable settings input:", error)
+              })
+            }
+          }}>
           <button className="pill-control float-right relative z-10" aria-label="Close panel" onClick={() => { setPanel(null); (panel === "help" ? helpRef : settingsRef).current?.focus() }}><X size={15} /></button>
           {panel === "settings" ? <SettingsPanel currentLanguage={currentLanguage} setLanguage={setLanguage} /> : (
             <>

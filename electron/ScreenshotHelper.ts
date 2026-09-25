@@ -2,7 +2,7 @@
 
 import path from "node:path"
 import fs from "node:fs"
-import { app } from "electron"
+import { app, desktopCapturer, screen } from "electron"
 import { v4 as uuidv4 } from "uuid"
 import { execFile } from "child_process"
 import { promisify } from "util"
@@ -95,10 +95,22 @@ export class ScreenshotHelper {
   }
 
   private async captureScreenshotWindows(): Promise<Buffer> {
-    // Avoid starting PowerShell and loading .NET assemblies for every capture.
-    // JPEG is substantially smaller than PNG for full-screen captures and is
-    // sufficient for OCR/code screenshots at the model input resolution.
-    return Buffer.from(await screenshotDesktop({ format: "jpg" }))
+    // Capture in-process: no cmd.exe / console helper that can disturb the
+    // foreground browser or flash the taskbar during fullscreen.
+    const display = screen.getPrimaryDisplay()
+    const sources = await desktopCapturer.getSources({
+      types: ["screen"],
+      thumbnailSize: {
+        width: Math.round(display.size.width * display.scaleFactor),
+        height: Math.round(display.size.height * display.scaleFactor)
+      }
+    })
+    const source = sources.find(source => source.display_id === String(display.id))
+      ?? (sources.length === 1 ? sources[0] : undefined)
+    if (!source || source.thumbnail.isEmpty()) {
+      throw new Error("Unable to capture the primary display")
+    }
+    return source.thumbnail.toJPEG(90)
   }
 
   public async takeScreenshot(
@@ -106,17 +118,18 @@ export class ScreenshotHelper {
     showMainWindow: () => void
   ): Promise<string> {
     console.log("Taking screenshot in view:", this.view)
-    hideMainWindow()
-    // Allow the compositor one frame to remove the overlay before capture.
-    await new Promise((resolve) => setTimeout(resolve, 16))
-
     let screenshotPath = ""
     try {
+      hideMainWindow()
+      // Allow the compositor to apply the overlay's opacity/visibility change.
+      await new Promise((resolve) => setTimeout(resolve, 32))
       // Get screenshot buffer using native methods
       const screenshotBuffer =
         process.platform === "darwin"
           ? await this.captureScreenshotMac()
-          : await this.captureScreenshotWindows()
+          : process.platform === "win32"
+            ? await this.captureScreenshotWindows()
+            : Buffer.from(await screenshotDesktop({ format: "png" }))
 
       const extension = process.platform === "win32" ? "jpg" : "png"
       screenshotPath = path.join(this.screenshotDir, `${uuidv4()}.${extension}`)

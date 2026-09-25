@@ -1,8 +1,10 @@
 import { GoogleGenAI } from "@google/genai"
+import { answerPrompt } from "./answerPrompt"
 import { BrowserWindow } from "electron"
 import Store from "electron-store"
 import {
   DEFAULT_MODEL,
+  RESPONSE_LANGUAGE,
   isGeminiModel,
   isRateLimitError,
   isNetworkError,
@@ -210,20 +212,7 @@ export class VoiceHelper {
         problem_statement: `**Voice Question:** ${transcription}`
       })
 
-      const systemPrompt = `You are a helpful, human-sounding coding interview assistant. The user is asking a question via voice.
-Provide a clear, concise answer in natural conversational language. If the question needs code, provide examples in ${language}; otherwise do not provide code.
-For conceptual, definition, comparison, yes/no, or casual questions, answer directly in one or two friendly sentences instead of forcing a coding explanation.${contextPrompt}
-
-You MUST respond in JSON format with the following structure:
-{
-  "short_answer": "A brief, direct, human-sounding answer (1-2 sentences). Set to null if not applicable.",
-  "code": "Code solution if applicable, otherwise empty string. Use ${language} language.",
-  "thoughts": ["A concise human-readable explanation; for non-code questions, use one or two natural sentences and do not expose private chain-of-thought."],
-  "time_complexity": "Time complexity if code is provided, otherwise 'N/A'",
-  "space_complexity": "Space complexity if code is provided, otherwise 'N/A'"
-}
-
-IMPORTANT: Return ONLY valid JSON, no markdown code fences or other text.`
+      const systemPrompt = `${answerPrompt(language, RESPONSE_LANGUAGE)}${contextPrompt}`
 
       // Now get AI response to the transcribed question
       let rawResponse = ""
@@ -296,20 +285,10 @@ IMPORTANT: Return ONLY valid JSON, no markdown code fences or other text.`
         console.log("Parsed voice response:", parsed)
         
         if (parsed && typeof parsed === 'object') {
-          // Ensure thoughts array is never empty - use short_answer as thought if thoughts is empty
-          let thoughts = Array.isArray(parsed.thoughts) && parsed.thoughts.length > 0 
-            ? parsed.thoughts 
-            : (parsed.short_answer ? [parsed.short_answer] : ["Response received."])
-          
-          // For voice responses without code, use a placeholder that indicates it's a voice response
-          const code = parsed.code && parsed.code.trim() !== "" 
-            ? parsed.code 
-            : `// Voice Response\n// Question: ${transcription}\n// See explanation above for the answer.`
-          
           formattedData = {
             short_answer: parsed.short_answer || null,
-            code: code,
-            thoughts: thoughts,
+            code: typeof parsed.code === "string" ? parsed.code : "",
+            thoughts: Array.isArray(parsed.thoughts) ? parsed.thoughts : [],
             time_complexity: parsed.time_complexity || "N/A",
             space_complexity: parsed.space_complexity || "N/A"
           }
@@ -319,7 +298,7 @@ IMPORTANT: Return ONLY valid JSON, no markdown code fences or other text.`
         // If JSON parsing fails, treat the whole response as a thought
         formattedData = {
           short_answer: null,
-          code: `// Voice Response\n// Question: ${transcription}\n// ${rawResponse}`,
+          code: "",
           thoughts: [rawResponse || "I couldn't generate a response. Please try again."],
           time_complexity: "N/A",
           space_complexity: "N/A"
@@ -331,7 +310,7 @@ IMPORTANT: Return ONLY valid JSON, no markdown code fences or other text.`
       // Add voice response to conversation history
       const responseSummary = formattedData.short_answer 
         ? formattedData.short_answer 
-        : formattedData.thoughts.join(" ").substring(0, 300)
+        : (formattedData.code || formattedData.thoughts.join(" ")).substring(0, 300)
       addToConversationHistory("assistant", `Voice response: ${responseSummary}`)
       
       // Set the view to solutions

@@ -37,7 +37,8 @@ export default defineConfig({
       }
     ])
   ],
-  base: process.env.NODE_ENV === "production" ? "./" : "/",
+  // The renderer is loaded with file:// in both packaged and local builds.
+  base: "./",
   server: {
     port: 54321,
     strictPort: true,

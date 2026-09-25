@@ -167,7 +167,7 @@ function clearQueues(): void {
 }
 
 async function takeScreenshot(): Promise<string> {
-  if (!state.mainWindow) throw new Error("No main window available")
+  if (!state.mainWindow || state.mainWindow.isDestroyed()) throw new Error("No main window available")
   
   if (state.captureInProgress) throw new Error("A screenshot is already in progress")
   if (!state.screenshotHelper) throw new Error("Screenshot helper not initialized")
@@ -182,7 +182,10 @@ async function takeScreenshot(): Promise<string> {
         // isWindowVisible, which represents the user's preference.
         win.setIgnoreMouseEvents(true, { forward: true })
         win.setFocusable(false)
-        win.hide()
+        // Changing native visibility can make Explorer recalculate fullscreen
+        // z-order. On Windows keep the window mapped but invisible to capture.
+        if (process.platform === "win32") win.setOpacity(0)
+        else win.hide()
       },
       () => {}
     )
@@ -191,6 +194,7 @@ async function takeScreenshot(): Promise<string> {
   } finally {
     state.captureInProgress = false
     if (state.isWindowVisible) showMainWindow()
+    else hideMainWindow()
   }
 }
 
@@ -279,8 +283,9 @@ function initializeHelpers() {
 // Window management functions
 async function createWindow(): Promise<void> {
   if (state.mainWindow) {
-    if (state.mainWindow.isMinimized()) state.mainWindow.restore()
-    state.mainWindow.focus()
+    // Re-show without activating the overlay or stealing focus from the
+    // browser/application underneath it.
+    showMainWindow()
     return
   }
 
@@ -313,15 +318,15 @@ async function createWindow(): Promise<void> {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      preload: isDev
-        ? path.join(__dirname, "../dist-electron/preload.js")
-        : path.join(__dirname, "preload.js"),
+      preload: path.join(app.getAppPath(), "dist-electron/preload.js"),
       scrollBounce: true
     },
     show: false,
     frame: false,
     transparent: true,
     fullscreenable: false,
+    minimizable: false,
+    maximizable: false,
     hasShadow: false,
     backgroundColor: "#00000000",
     // Keep the overlay from activating the app underneath it. This is
@@ -329,7 +334,7 @@ async function createWindow(): Promise<void> {
     // taskbar and exit the browser's immersive presentation.
     focusable: false,
     skipTaskbar: true,
-    type: "panel",
+    type: process.platform === "darwin" ? "panel" : "toolbar",
     paintWhenInitiallyHidden: true,
     titleBarStyle: "hidden",
     enableLargerThanScreen: false,
@@ -339,26 +344,21 @@ async function createWindow(): Promise<void> {
   state.mainWindow = new BrowserWindow(windowSettings)
 
   // Add more detailed logging for window events
-  state.mainWindow.webContents.on("did-finish-load", () => {
+  state.mainWindow.webContents.once("did-finish-load", () => {
     console.log("Window finished loading")
+    // Start as a foreground UI without activating it or taking browser focus.
+    showMainWindow()
   })
   state.mainWindow.webContents.on(
     "did-fail-load",
-    async (event, errorCode, errorDescription) => {
+    (event, errorCode, errorDescription) => {
       console.error("Window failed to load:", errorCode, errorDescription)
-      // Always try to load the built files on failure
-      console.log("Attempting to load built files...")
-      setTimeout(() => {
-        state.mainWindow?.loadFile(path.join(__dirname, "../dist/index.html")).catch((error) => {
-          console.error("Failed to load built files on retry:", error)
-        })
-      }, 1000)
     }
   )
 
   // Load the app - always load from built files
   console.log("Loading application from built files...")
-  state.mainWindow?.loadFile(path.join(__dirname, "../dist/index.html")).catch((error) => {
+  state.mainWindow?.loadFile(path.join(app.getAppPath(), "dist/index.html")).catch((error) => {
     console.error("Failed to load built files:", error)
   })
 
@@ -376,13 +376,11 @@ async function createWindow(): Promise<void> {
   // Enhanced screen capture resistance - MAXIMUM PROTECTION
   state.mainWindow.setContentProtection(true)
 
-  state.mainWindow.setVisibleOnAllWorkspaces(true, {
-    visibleOnFullScreen: true
-  })
-  state.mainWindow.setAlwaysOnTop(true, "screen-saver", 1)
-
-  // Additional screen capture resistance settings
   if (process.platform === "darwin") {
+    state.mainWindow.setVisibleOnAllWorkspaces(true, {
+      visibleOnFullScreen: true
+    })
+    state.mainWindow.setAlwaysOnTop(true, "screen-saver", 1)
     // Prevent window from being captured in screenshots
     state.mainWindow.setHiddenInMissionControl(true)
     state.mainWindow.setWindowButtonVisibility(false)
@@ -394,8 +392,10 @@ async function createWindow(): Promise<void> {
     // Disable window shadow - helps avoid detection
     state.mainWindow.setHasShadow(false)
     
-    // Additional protection: Set window level to floating
-    state.mainWindow.setAlwaysOnTop(true, 'floating', 1)
+  } else {
+    // Topmost keeps the pill visible; non-focusable keeps the browser active.
+    state.mainWindow.setAlwaysOnTop(true, "screen-saver")
+    state.mainWindow.setSkipTaskbar(true)
   }
 
   // Prevent the window from being captured by screen recording
@@ -443,9 +443,9 @@ function setWindowFocusable(focusable: boolean): void {
   if (win && !win.isDestroyed()) {
     // A non-focusable window can still receive pointer events, so controls
     // remain clickable without activating the Electron window.
-    win.setIgnoreMouseEvents(false)
-    win.setFocusable(focusable)
-    if (focusable && state.isWindowVisible && !state.captureInProgress) {
+    const allowFocus = focusable && state.isWindowVisible && !state.captureInProgress
+    win.setFocusable(allowFocus)
+    if (allowFocus) {
       win.focus()
     }
   }
@@ -460,11 +460,8 @@ function hideMainWindow(): void {
     state.windowSize = { width: bounds.width, height: bounds.height }
     win.setIgnoreMouseEvents(true, { forward: true })
     win.setFocusable(false)
-    win.setAlwaysOnTop(true, "screen-saver", 1)
-    win.setVisibleOnAllWorkspaces(true, {
-      visibleOnFullScreen: true
-    })
     win.hide()
+    if (process.platform === "win32") win.setOpacity(1)
     state.isWindowVisible = false
   }
 }
@@ -473,19 +470,42 @@ function showMainWindow(): void {
   const win = state.mainWindow
   if (win && !win.isDestroyed()) {
     win.setIgnoreMouseEvents(false)
+    // Pointer controls work without native activation. Only explicit keyboard
+    // input in settings may opt into focus through setWindowFocusable.
     win.setFocusable(false)
-    win.setAlwaysOnTop(true, "screen-saver", 1)
-    win.setVisibleOnAllWorkspaces(true, {
-      visibleOnFullScreen: true
-    })
+    if (process.platform === "darwin") {
+      win.setAlwaysOnTop(true, "screen-saver", 1)
+      win.setVisibleOnAllWorkspaces(true, {
+        visibleOnFullScreen: true
+      })
+    } else {
+      win.setAlwaysOnTop(true, "screen-saver")
+      win.setSkipTaskbar(true)
+    }
     win.setContentProtection(true)
     state.isWindowVisible = true
-    if (!state.captureInProgress) win.showInactive()
+    if (!state.captureInProgress) {
+      if (process.platform === "win32") win.setOpacity(1)
+      if (!win.isVisible()) win.showInactive()
+    }
   }
 }
 
 function toggleMainWindow(): void {
-  state.isWindowVisible ? hideMainWindow() : showMainWindow()
+  const win = state.mainWindow
+  if (!win || win.isDestroyed()) return
+
+  if (state.captureInProgress) {
+    state.isWindowVisible = !state.isWindowVisible
+    return
+  }
+
+  const isActuallyVisible = win.isVisible() && !win.isMinimized()
+  if (isActuallyVisible) {
+    hideMainWindow()
+  } else {
+    showMainWindow()
+  }
 }
 
 // Keep the window reachable on its current display.
@@ -587,5 +607,13 @@ async function initializeApp() {
   }
 }
 
-// Start the application
-app.whenReady().then(initializeApp)
+// One owner for the global shortcuts. A second launch should reveal the
+// existing pill without activating it, rather than leave two competing apps.
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on("second-instance", () => {
+    if (state.mainWindow) showMainWindow()
+  })
+  app.whenReady().then(initializeApp)
+}

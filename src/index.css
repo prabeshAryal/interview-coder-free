@@ -113,9 +113,9 @@ html {
 
 /* Theme Variables */
 :root {
-  --theme-glass-bg: rgba(17, 24, 39, 0.95);
+  --theme-glass-bg: rgba(17, 24, 39, 0.99);
   --theme-glass-border: rgba(255, 255, 255, 0.1);
-  --theme-overlay-bg: rgba(17, 24, 39, 0.92);
+  --theme-overlay-bg: rgba(17, 24, 39, 0.99);
   --theme-button-bg: rgba(31, 41, 55, 0.90);
   --theme-button-hover: rgba(55, 65, 81, 0.90);
 }
@@ -193,7 +193,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .app-workspace { height: 100vh; min-width: 0; overflow: hidden; padding-top: 68px; }
 .workspace-scroll { height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .app-toolbar { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 1000; width: max-content; max-width: calc(100vw - 24px); }
-.app-pill { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 9px; border: 1px solid rgb(255 255 255 / 12%); border-radius: 999px; background: rgb(10 10 10 / 96%); box-shadow: 0 4px 18px rgb(0 0 0 / 25%); }
+.app-pill { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 9px; border: 1px solid rgb(255 255 255 / 12%); border-radius: 999px; background: rgb(10 10 10 / 99%); box-shadow: 0 4px 18px rgb(0 0 0 / 25%); }
 .pill-control { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 50%; color: rgb(255 255 255 / 70%); }
 .pill-control:hover, .pill-control[aria-expanded="true"] { background: rgb(255 255 255 / 10%); color: white; }
 .window-drag-handle { -webkit-app-region: drag; display: flex; align-items: center; justify-content: center; width: 24px; height: 32px; color: rgb(255 255 255 / 35%); cursor: grab; }

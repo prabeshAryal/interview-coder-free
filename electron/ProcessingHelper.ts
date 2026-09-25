@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { ScreenshotHelper } from "./ScreenshotHelper"
+import { answerPrompt } from "./answerPrompt"
 import { IProcessingHelperDeps } from "./main"
 import { app, BrowserWindow } from "electron"
 import { GoogleGenAI, Part } from "@google/genai"
@@ -443,18 +444,8 @@ export class ProcessingHelper {
       const language = await this.getLanguage()
 
       const promptParts: Part[] = [
-        { text: `Analyze these screenshots and answer the user's question in one response. First identify the problem or question and any relevant code, then solve it.
-Respond entirely in ${RESPONSE_LANGUAGE}, using a concise, natural, human-sounding style.
-
-Return valid JSON with exactly these fields:
-- "problem_statement": The extracted question or problem, including relevant code if present. Do not claim code exists when there is none.
-- "short_answer": A brief direct answer, or null when not applicable.
-- "code": The corrected or proposed ${language} solution, or an empty string when code is not needed.
-- "thoughts": An array of concise, human-readable explanation strings. For non-code questions, use one or two natural sentences and do not expose private chain-of-thought.
-- "time_complexity": Complexity of the code solution, or "N/A" when no code is needed.
-- "space_complexity": Complexity of the code solution, or "N/A" when no code is needed.
-
-For conceptual, definition, comparison, yes/no, or other non-code questions, answer directly without inventing code. Do not include markdown fences around the JSON.` },
+        { text: `Read the screenshots and identify the user's question and any relevant code. ${answerPrompt(language, RESPONSE_LANGUAGE)}
+Also include "problem_statement" in the JSON: the extracted question and relevant code, without inventing missing content.` },
         ...imageDataList.map(image => ({
           inlineData: {
             data: image.data,
@@ -523,7 +514,7 @@ For conceptual, definition, comparison, yes/no, or other non-code questions, ans
       })
       conversationHistory.push({
         role: "assistant",
-        content: responseData.short_answer || responseData.thoughts.join(" "),
+        content: responseData.code || responseData.short_answer || responseData.thoughts.join(" "),
         timestamp: Date.now()
       })
 
@@ -580,22 +571,7 @@ For conceptual, definition, comparison, yes/no, or other non-code questions, ans
         ? `\n\nPrevious conversation context (for reference):\n${conversationContext}\n\n---\n`
         : ""
 
-      const systemPrompt = `You are a helpful, human-sounding coding interview assistant. Analyze the provided question and any code.
-Respond ENTIRELY in ${RESPONSE_LANGUAGE}. Be concise, natural, and focus on what a person would actually say.
-${contextSection ? "Use the previous conversation context to provide continuity if the current question relates to earlier discussions." : ""}
-
-Instructions:
-1.  If the question needs code, provide a brief direct answer first, then the solution, a clear explanation, and complexity analysis.
-2.  If the question does not need code (for example, a conceptual question, definition, comparison, yes/no question, or casual follow-up), answer it directly in plain, natural language. Keep "code" empty, set both complexity fields to "N/A", and use a short conversational explanation in "thoughts". Do not invent code just to fill the field.
-3.  Do not expose private chain-of-thought or lengthy hidden reasoning. Give only a concise explanation that helps the user understand the answer.
-4.  Generate a response in JSON format containing the following fields:
-    - "short_answer": (Nullable string) A very brief, direct answer to the problem, if applicable (e.g., the program's output). Use null if not applicable. MUST be in ${RESPONSE_LANGUAGE}.
-    - "code": (String) The corrected or proposed code solution in ${language}. Comments within the code MUST be in ${RESPONSE_LANGUAGE}.
-    - "thoughts": (Array of strings) A concise, human-readable explanation. For non-code questions, use one or two natural sentences rather than step-by-step reasoning. MUST be in ${RESPONSE_LANGUAGE}.
-    - "time_complexity": (String) Time complexity analysis (e.g., "O(n)"). MUST be in ${RESPONSE_LANGUAGE}.
-    - "space_complexity": (String) Space complexity analysis (e.g., "O(1)"). MUST be in ${RESPONSE_LANGUAGE}.
-
-If the question is incomplete or unclear, set "short_answer" to null, explain what is missing clearly and naturally in the "thoughts" field (in ${RESPONSE_LANGUAGE}), and set "code" to an empty string.`;
+      const systemPrompt = answerPrompt(language, RESPONSE_LANGUAGE);
 
       const userPrompt = `${contextSection}Problem and Code:\n\`\`\`\n${problemInfo.problem_statement}\n\`\`\`\n\nGenerate the JSON response as described in the system prompt.`;
 
@@ -719,7 +695,7 @@ If the question is incomplete or unclear, set "short_answer" to null, explain wh
         throw new Error("No problem info available")
       }
 
-      const systemPrompt = `You are an expert debugger. Analyze and fix this code in ${language} language. Respond in ${RESPONSE_LANGUAGE}.`;
+      const systemPrompt = `You are an expert debugger. Analyze and fix this code in ${language} language. Return only the complete corrected code, without markdown fences, introductions, explanations, or summaries. Use ${RESPONSE_LANGUAGE} for any necessary brief code comments.`;
 
       const promptParts: Part[] = [
         { text: `Problem: ${problemInfo.problem_statement}\n\nCurrent solution: ${problemInfo.solution}\n\nDebug this code.` },
